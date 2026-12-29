@@ -25,8 +25,6 @@ npm run dev
 
 Open the local URL Vite prints in the terminal. Replace `URL_ENCODED_PASSWORD` with the app database user's password, URL-encoding reserved characters (`@` becomes `%40`). Keep credentials in environment variables rather than committing them. `DATABASE_URL` applies only to the backend terminal; set it again whenever you open a new one.
 
-The previous Streamlit interface is still available with `python -m streamlit run app.py`. The React app uses the same PostgreSQL data and Python comparison/chat logic. Policy PDFs and the local vector store remain unchanged.
-
 The app has a profile form, comparison results, beginner-friendly explanations of common insurance terms, and an optional AI chat for questions about the plans in the local dataset. It does not display customer-review ratings unless a verified review source is added to the dataset.
 
 Set your OpenRouter key and, optionally, a different supported chat model in the **backend terminal** before starting the React API:
@@ -41,15 +39,6 @@ python -m uvicorn api:api --reload --host 127.0.0.1 --port 8000
 The React frontend does not read or store the OpenRouter key. Keep secrets in the backend environment, restart Uvicorn after changing them, and do not add API keys to source files or commit them to Git.
 
 The model is instructed to use the available plan data only. Treat its answers as educational summaries, not verified coverage or personalised quotes. If a fact is not in the dataset, verify it with the insurer.
-
-To run the previous Streamlit interface instead:
-
-```powershell
-$env:OPENROUTER_API_KEY = "your-api-key"
-$env:OPENROUTER_MODEL = "openai/gpt-4o-mini"
-$env:DATABASE_URL = "postgresql://policysaathi_app:URL_ENCODED_PASSWORD@localhost:5432/policysaathi"
-python -m streamlit run app.py
-```
 
 The insurer-level claim-settled ratios transcribed from Policybazaar are stored separately in `insurer_claim_settled_ratios.csv` for FY2025-26 and FY2024-25. They are displayed separately from the existing CSR values, are not used in plan scoring, and should not be treated as plan-specific claim outcomes. Verify the source's metric definition and reporting period before relying on or comparing these figures. The IFFCO-Tokio FY2025-26 value is left blank because the supplied table labels its value as FY-25.
 

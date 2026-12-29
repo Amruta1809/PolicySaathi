@@ -4,47 +4,12 @@ from __future__ import annotations
 import os
 
 import pandas as pd
-import streamlit as st
 from ai_chat import (
     DEFAULT_MODEL,
     AIChatError,
-    answer_insurance_chat,
     compare_plans_with_ai,
 )
 from postgres_store import load_plan_tables
-
-CUSTOM_CSS = """
-<style>
-.block-container {
-    padding-top: 1.5rem;
-    padding-bottom: 2rem;
-    max-width: 1320px;
-}
-footer {visibility: hidden;}
-[data-testid="stMetricValue"] {
-    font-size: 1.55rem;
-}
-.ps-plan-summary {
-    min-height: 3.25rem;
-}
-.ps-rank-badge {
-    display: inline-block;
-    background: rgba(59, 130, 246, 0.18);
-    color: #93c5fd;
-    border: 1px solid rgba(59, 130, 246, 0.35);
-    border-radius: 999px;
-    padding: 0.15rem 0.6rem;
-    font-size: 0.75rem;
-    font-weight: 600;
-    margin-bottom: 0.4rem;
-}
-.ps-rank-top {
-    background: rgba(16, 185, 129, 0.18);
-    color: #6ee7b7;
-    border-color: rgba(16, 185, 129, 0.4);
-}
-</style>
-"""
 
 AGE_RULES = {
     "Star Health and Allied Insurance": (18, 65),
@@ -57,20 +22,6 @@ AGE_RULES = {
     "Tata AIG General Insurance": (18, 65),
     "The New India Assurance": (18, 65),
 }
-COMPARISON_FIELDS = [
-    "insurer",
-    "plan_name",
-    "score",
-    "filled_claim_settlement_ratio",
-    "filled_csr_year",
-    "waiting_periods",
-    "room_rent_limit",
-    "co_pay",
-    "pre_and_post_hospitalisation",
-    "restoration_benefit",
-    "maternity_cover",
-    "record_status",
-]
 HORIZONTAL_COMPARISON_ROWS = [
     ("Insurer", "insurer"),
     ("Rule-based score", "score"),
@@ -178,40 +129,16 @@ def score(row: pd.Series) -> tuple[int, dict[str, int]]:
     return sum(breakdown.values()), breakdown
 
 
-def beginner_guide(plan: dict) -> dict[str, str]:
-    """Turn important plan terms into a short, non-advisory beginner guide."""
+def beginner_watch_out(plan: dict) -> str:
+    """Explain the plan's room-rent limitation in beginner-friendly terms."""
     room = str(plan.get("room_rent_limit", "Not stated"))
-    waits = str(plan.get("waiting_periods", "Not stated"))
-    copay = str(plan.get("co_pay", "Not stated"))
-    restore = str(plan.get("restoration_benefit", "Not stated"))
     room_lower = room.lower()
-    copay_lower = copay.lower()
 
     if "actuals" in room_lower or "no room-rent sub-limit" in room_lower:
-        room_tip = "Room choice looks flexible in this dataset, which can reduce the risk of a room-limit deduction."
-    elif "not stated" in room_lower or room_lower == "nan":
-        room_tip = "The room limit is not clear in this record. Check the policy schedule before buying."
-    else:
-        room_tip = "Your hospital room choice matters: choosing a room above this limit can increase your own payment."
-
-    if "no co-pay" in copay_lower or "no mandatory" in copay_lower:
-        copay_tip = "No mandatory co-pay is stated here. Co-pay means you pay a percentage of an eligible claim yourself."
-    elif "optional" in copay_lower:
-        copay_tip = "A co-pay option exists. Check whether it is selected in your quote, because it can lower premium but increase your share of a claim."
-    else:
-        copay_tip = "A co-pay may apply. This means you may pay part of an eligible claim from your own pocket."
-
-    return {
-        "best_for": "Useful to consider if its room, waiting-period, and restoration rules match what you need—not just because it has a high score.",
-        "watch_out": room_tip,
-        "terms": f"**Waiting period:** {waits}\n\n**Co-pay:** {copay_tip}\n\n**Restoration:** {restore}",
-    }
-
-
-def shorten(value: object, limit: int = 105) -> str:
-    """Keep card previews readable; the full value remains in the details expander."""
-    text = str(value).strip()
-    return text if len(text) <= limit else f"{text[:limit].rsplit(' ', 1)[0]}…"
+        return "Room choice looks flexible in this dataset, which can reduce the risk of a room-limit deduction."
+    if "not stated" in room_lower or room_lower == "nan":
+        return "The room limit is not clear in this record. Check the policy schedule before buying."
+    return "Your hospital room choice matters: choosing a room above this limit can increase your own payment."
 
 
 def horizontal_comparison_table(plans: list[dict]) -> pd.DataFrame:
@@ -237,7 +164,7 @@ def horizontal_comparison_table(plans: list[dict]) -> pd.DataFrame:
     rows.append(
         {
             "Compare this": "Beginner watch-out",
-            **{plan["plan_name"]: beginner_guide(plan)["watch_out"] for plan in plans},
+            **{plan["plan_name"]: beginner_watch_out(plan) for plan in plans},
         }
     )
     return pd.DataFrame(rows)
@@ -436,197 +363,3 @@ def run_comparison(profile: dict) -> dict:
         "table": horizontal_comparison_table(ranked),
         "plans": ranked,
     }
-
-
-def render_hero() -> None:
-    st.title("🛡️ PolicySaathi")
-    st.caption("Compare Indian health insurance plans side-by-side & ask insurance questions · Educational use only")
-
-
-def render_sidebar() -> tuple[dict, bool]:
-    with st.sidebar:
-        st.markdown("### ⚙️ Profile Filters")
-        col1, col2 = st.columns(2)
-        with col1:
-            age = st.number_input("Age", 18, 100, 30)
-            cover = st.selectbox(
-                "Cover",
-                [500000, 750000, 800000, 1000000],
-                format_func=lambda value: f"₹{value / 100000:.0f}L",
-            )
-        with col2:
-            city = st.text_input("City", "Pune")
-            family = st.selectbox("Type", ["Individual", "Family floater"])
-
-        illness = st.text_input("Existing illness (optional)", placeholder="e.g., Diabetes")
-
-        st.divider()
-        compare_clicked = st.button("⚖️ Compare matching plans", type="primary", use_container_width=True)
-        if st.button("🗑️ Clear chat", use_container_width=True):
-            st.session_state.pop("messages", None)
-            st.rerun()
-
-        st.divider()
-        if os.getenv("OPENROUTER_API_KEY", "").strip():
-            st.success("🟢 OpenRouter AI connected")
-        else:
-            st.info("🟡 Rule-based mode (set `OPENROUTER_API_KEY` for AI Q&A)")
-
-    profile = {
-        "age": int(age),
-        "city": city.strip() or "Pune",
-        "cover": int(cover),
-        "family": family,
-        "illness": illness,
-    }
-    return profile, compare_clicked
-
-
-def render_top_cards(top_plans: list[dict]) -> None:
-    """Render two wide, scannable plan cards per row instead of four narrow cards."""
-    for row_start in range(0, len(top_plans), 2):
-        cols = st.columns(2, gap="large")
-        for offset, plan in enumerate(top_plans[row_start : row_start + 2]):
-            idx = row_start + offset + 1
-            with cols[offset]:
-                with st.container(border=True):
-                    badge_cls = "ps-rank-badge ps-rank-top" if idx == 1 else "ps-rank-badge"
-                    badge_text = "🏆 #1 Best Match" if idx == 1 else f"#{idx} Match"
-                    st.markdown(f'<span class="{badge_cls}">{badge_text}</span>', unsafe_allow_html=True)
-                    st.markdown(f"### {plan['plan_name']}")
-                    st.caption(plan["insurer"])
-
-                    m1, m2 = st.columns(2)
-                    m1.metric("Score", f"{plan['score']}/100")
-                    ratio = plan.get("claim_settled_ratio_2025_26")
-                    ratio_val = f"{ratio:.1f}%" if pd.notna(ratio) else "N/A"
-                    m2.metric("Claim settled ratio · FY25-26", ratio_val)
-
-                    st.progress(min(max(int(plan["score"]), 0), 100) / 100)
-                    st.caption(" · ".join(f"{k}: {v}" for k, v in plan["breakdown"].items()))
-                    st.markdown('<div class="ps-plan-summary">', unsafe_allow_html=True)
-                    st.markdown(f"**Room rule:** {shorten(plan['room_rent_limit'])}")
-                    st.markdown(f"**Restoration:** {shorten(plan['restoration_benefit'])}")
-                    st.markdown("</div>", unsafe_allow_html=True)
-                    guide = beginner_guide(plan)
-                    with st.expander("See plan details & beginner guide"):
-                        prior_ratio = plan.get("claim_settled_ratio_2024_25")
-                        prior_ratio_val = (
-                            f"{prior_ratio:.1f}%" if pd.notna(prior_ratio) else "Not available"
-                        )
-                        st.markdown(
-                            f"**Policybazaar-reported insurer ratio:** FY2025-26 {ratio_val}; "
-                            f"FY2024-25 {prior_ratio_val}"
-                        )
-                        source = plan.get("claim_settled_ratio_source")
-                        if pd.notna(source):
-                            st.markdown(f"[Ratio source]({source})")
-                        source_note = plan.get("claim_settled_ratio_source_note")
-                        if pd.notna(source_note):
-                            st.caption(source_note)
-                        st.caption(
-                            "Insurer-level statistic, not plan-specific or a claim guarantee. "
-                            "The supplied figures and metric definition have not been independently verified."
-                        )
-                        st.markdown(f"**Full room rule:** {plan['room_rent_limit']}")
-                        st.markdown(f"**Full restoration benefit:** {plan['restoration_benefit']}")
-                        st.markdown(f"**Who should consider it?**  \n{guide['best_for']}")
-                        st.markdown(f"**Watch out for**  \n{guide['watch_out']}")
-                        st.markdown("**What the key terms mean**")
-                        st.markdown(guide["terms"])
-                        st.caption(
-                            "CSR is an insurer-level statistic, not a promise that your own claim will be paid. "
-                            "Customer-review ratings are not included because this local dataset has no verified review source."
-                        )
-                    if plan["record_status"] != "verified":
-                        st.warning("Incomplete record — verify wording.")
-                    if pd.notna(plan.get("official_product_url")) and str(
-                        plan["official_product_url"]
-                    ).startswith("http"):
-                        st.link_button("Official page ↗", plan["official_product_url"], use_container_width=True)
-
-
-def render_message(message: dict) -> None:
-    avatar = "🛡️" if message["role"] == "assistant" else "👤"
-    with st.chat_message(message["role"], avatar=avatar):
-        st.markdown(message["content"])
-        if (table := message.get("table")) is not None:
-            with st.expander("↔ Horizontal plan comparison", expanded=True):
-                st.caption("Read across each row to compare the same feature for every plan.")
-                st.dataframe(table, use_container_width=True, hide_index=True, height=520)
-        if ai_summary := message.get("ai_summary"):
-            with st.container(border=True):
-                st.markdown("#### ✨ AI Trade-Offs, Red Flags & CSR Summary")
-                st.markdown(ai_summary)
-
-
-def handle_user_prompt(prompt: str, profile: dict) -> None:
-    st.session_state.messages.append({"role": "user", "content": prompt})
-    if is_zero_room_rent_intent(prompt):
-        reply = {
-            "role": "assistant",
-            "content": answer_zero_room_rent(profile),
-        }
-        st.session_state.messages.append(reply)
-    elif is_comparison_intent(prompt):
-        with st.spinner("Comparing matching plans..."):
-            reply = run_comparison(profile)
-        st.session_state.messages.append(reply)
-    elif beginner_answer := beginner_term_answer(prompt):
-        st.session_state.messages.append({"role": "assistant", "content": beginner_answer})
-    else:
-        history = [
-            {"role": m["role"], "content": m["content"]}
-            for m in st.session_state.messages[:-1]
-        ]
-        try:
-            with st.spinner("Analyzing insurance plans..."):
-                answer = answer_insurance_chat(
-                    question=prompt,
-                    plans=all_visible_plans(profile),
-                    profile=profile,
-                    api_key=os.getenv("OPENROUTER_API_KEY", ""),
-                    model=os.getenv("OPENROUTER_MODEL", DEFAULT_MODEL),
-                    history=history,
-                )
-            reply = {"role": "assistant", "content": answer}
-        except (AIChatError, ValueError) as error:
-            reply = {"role": "assistant", "content": f"⚠️ {error}"}
-        st.session_state.messages.append(reply)
-    st.rerun()
-
-
-def main() -> None:
-    st.set_page_config(
-        page_title="PolicySaathi · Health Insurance Assistant",
-        page_icon="🛡️",
-        layout="wide",
-        initial_sidebar_state="expanded",
-    )
-    st.markdown(CUSTOM_CSS, unsafe_allow_html=True)
-    profile, compare_clicked = render_sidebar()
-    render_hero()
-
-    if "messages" not in st.session_state:
-        st.session_state.messages = [
-            {
-                "role": "assistant",
-                "content": (
-                    "Hi! I'm **PolicySaathi**. Adjust your profile in the sidebar or ask any question "
-                    "about health insurance plans and Claim Settlement Ratios."
-                ),
-            }
-        ]
-
-    for message in st.session_state.messages:
-        render_message(message)
-
-    if compare_clicked:
-        handle_user_prompt("Compare matching plans for my profile.", profile)
-
-    if prompt := st.chat_input("Ask an insurance question or type 'compare plans'..."):
-        handle_user_prompt(prompt, profile)
-
-
-if __name__ == "__main__":
-    main()
