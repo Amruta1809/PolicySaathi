@@ -1,0 +1,25 @@
+data/policy_vector_store/
+__pycache__/
+.pytest_cache/
+*.py[cod]
+/tmp/
+node_modules/
+frontend/dist/
+
+# Local environment and secret configuration
+.env
+.env.*
+!.env.example
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+*.local
+
+# Python virtual environments
+.venv/
+venv/
+
+# Editors and local logs
+.vscode/
+.idea/
+*.log
